@@ -9,9 +9,11 @@ lexer or parser: that is [aowlparser](https://github.com/aoughwl/aowlparser)'s
 job. aowlfmt consumes aowlparser across one seam and uses it as an oracle.
 
 > Status: **safe and shipping.** Proven over the 599-file valid corpus (the
-> nimony compiler + nimony stdlib + the full upstream Nim stdlib): every
-> reformat preserved program structure and is idempotent; **0 corrupted, 0
-> non-idempotent.**
+> nimony compiler + nimony stdlib + the full upstream Nim stdlib) **plus a
+> stratified 400-file sample of the ~2890 intentionally-weird programs under
+> `Nim/tests`**: every reformat preserved program structure and is idempotent;
+> **0 corrupted, 0 non-idempotent** (files aowlparser can't parse are counted
+> and left untouched by design).
 
 ## The one rule: prove, then format
 
@@ -40,6 +42,8 @@ trimming it would change the program — the gate catches exactly that and refus
 - **final newline** enforced (`--no-final-newline` to opt out)
 - **CRLF → LF** normalisation
 - **leading-indent tabs → spaces** on request (`--tab-width:N`), gate-verified
+- **range formatting** (`--range:LO,HI`) — apply the per-line transforms to just
+  lines `LO..HI` (1-based inclusive) and leave every other line byte-identical
 
 Token-level spacing (around operators, after commas) is deliberately *not* here
 yet: doing it safely needs aowlparser to expose its token stream, so aowlfmt
@@ -52,10 +56,27 @@ aowlfmt <file>...              # print the formatted text to stdout
 aowlfmt <file>... --write      # rewrite each file in place (only if changed & safe)
 aowlfmt <file>... --check      # exit 1 if any file is not already formatted
 aowlfmt --stdin                # format text from stdin -> stdout  (used by aowllsp)
+aowlfmt <file> --range:LO,HI   # format only lines LO..HI; print the whole result
+aowlfmt <file> --range:LO,HI --write   # ...and write it back in place
 ```
 
 Options: `--parser:PATH` (aowlparser binary, or `$AOWLPARSER`), `--max-blank:N`,
-`--tab-width:N`, `--no-final-newline`, `--keep-leading`.
+`--tab-width:N`, `--no-final-newline`, `--keep-leading`, `--range:LO,HI`.
+
+### Range formatting
+
+`--range:LO,HI` (1-based, inclusive) is the seam **aowllsp's `rangeFormatting`**
+calls. It applies only the per-line transforms — trailing-whitespace strip and
+(when `--tab-width` is set) leading-tab expansion — to lines in the window, and
+leaves every other byte of the file exactly as it was. The whole-file concerns
+(blank-run collapse, leading-blank drop, final-newline enforcement, CRLF
+normalisation) are **not** applied in range mode, because an editor-local edit
+must not perturb lines the caller didn't select. The **whole-file AIF gate still
+runs** over the result, so a range whose reformat would change program structure
+(e.g. stripping significant trailing whitespace on a line inside a triple-quoted
+string) is refused and the file is left byte-identical. Without `--write` the
+full resulting document is printed to stdout, so an LSP caller can diff it
+against the original to compute the edit.
 
 ## Layout
 
@@ -71,7 +92,7 @@ Options: `--parser:PATH` (aowlparser binary, or `$AOWLPARSER`), `--max-blank:N`,
 ```sh
 bash build.sh          # -> bin/aowlfmt   (needs $HOME/aowlkit; NIMONY overrides the compiler)
 bash tests/fmt.sh      # behavioural tests incl. the safety gate
-bash tests/safety.sh   # zero-regression proof over the 599-file valid corpus
+bash tests/safety.sh   # zero-regression proof: 599 valid + 400 sampled Nim/tests
 ```
 
 ## Where it fits

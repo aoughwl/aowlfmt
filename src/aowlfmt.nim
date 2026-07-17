@@ -18,6 +18,8 @@
 ##   --tab-width:N      convert leading-indent tabs to N spaces (default 0 = off)
 ##   --no-final-newline do not enforce a trailing newline
 ##   --keep-leading     keep blank lines at the top of the file
+##   --range:LO,HI      format ONLY lines LO..HI (1-based inclusive); every other
+##                      line is left byte-identical (used by aowllsp rangeFormatting)
 
 import std/[syncio, envvars, cmdline, strutils]
 import rules, aifgate, format
@@ -40,6 +42,9 @@ type
     useStdin: bool
     filename: string
     parser: string
+    hasRange: bool
+    rangeLo: int
+    rangeHi: int
     opts: FormatOpts
 
 proc readSource(file: string; ok: var bool): string =
@@ -69,6 +74,7 @@ proc usage() =
   write stderr, "  --tab-width:N       leading-indent tabs -> N spaces (default off)\n"
   write stderr, "  --no-final-newline  do not enforce a trailing newline\n"
   write stderr, "  --keep-leading      keep blank lines at the top of the file\n"
+  write stderr, "  --range:LO,HI       format only lines LO..HI (1-based inclusive)\n"
 
 proc parseIntOr(s: string; fallback: int): int =
   try:
@@ -76,9 +82,25 @@ proc parseIntOr(s: string; fallback: int): int =
   except:
     result = fallback
 
+proc parseRangeArg(s: string; lo, hi: var int): bool =
+  ## Parse "LO,HI" into 1-based inclusive bounds. Returns false if malformed.
+  var comma = -1
+  for i in 0 ..< s.len:
+    if s[i] == ',': comma = i; break
+  if comma < 0: return false
+  let loS = strip(substr(s, 0, comma - 1))
+  let hiS = strip(substr(s, comma + 1, s.len - 1))
+  try:
+    lo = parseInt(loS)
+    hi = parseInt(hiS)
+  except:
+    return false
+  return true
+
 proc parseCli(): Cli =
   result = Cli(files: @[], doWrite: false, doCheck: false, useStdin: false,
-               filename: "stdin", parser: defaultParserBin(), opts: defaultOpts())
+               filename: "stdin", parser: defaultParserBin(),
+               hasRange: false, rangeLo: 0, rangeHi: 0, opts: defaultOpts())
   let args = commandLineParams()
   for a in args:
     if a == "--write": result.doWrite = true
@@ -92,6 +114,15 @@ proc parseCli(): Cli =
       result.opts.maxBlankLines = parseIntOr(substr(a, 12, a.len - 1), 1)
     elif startsWith(a, "--tab-width:"):
       result.opts.tabWidth = parseIntOr(substr(a, 12, a.len - 1), 0)
+    elif startsWith(a, "--range:"):
+      var lo = 0
+      var hi = 0
+      if parseRangeArg(substr(a, 8, a.len - 1), lo, hi):
+        result.hasRange = true
+        result.rangeLo = lo
+        result.rangeHi = hi
+      else:
+        write stderr, "aowlfmt: bad --range (expected LO,HI): " & a & "\n"
     elif startsWith(a, "--"):
       write stderr, "aowlfmt: unknown option " & a & "\n"
     else:
@@ -103,6 +134,11 @@ proc reportUnsafe(name: string; r: FormatResult) =
   elif r.status == fsUnparseable:
     write stderr, "aowlfmt: " & name & ": left unchanged (" & r.reason & ")\n"
 
+proc doFormat(g: Gate; src: string; cli: Cli): FormatResult =
+  if cli.hasRange:
+    return formatRange(g, src, cli.opts, cli.rangeLo, cli.rangeHi)
+  return formatText(g, src, cli.opts)
+
 proc main(): int =
   let cli = parseCli()
   let g = newGate(cli.parser)
@@ -113,7 +149,7 @@ proc main(): int =
     if not ok:
       write stderr, "aowlfmt: could not read stdin\n"
       return 2
-    let r = formatText(g, src, cli.opts)
+    let r = doFormat(g, src, cli)
     if cli.doCheck:
       return (if r.status == fsFormatted: 1 else: 0)
     write stdout, r.text
@@ -134,7 +170,7 @@ proc main(): int =
       write stderr, "aowlfmt: cannot read " & file & "\n"
       anyError = 1
       continue
-    let r = formatText(g, src, cli.opts)
+    let r = doFormat(g, src, cli)
     if cli.doCheck:
       if r.status == fsFormatted:
         write stdout, file & ": needs formatting\n"

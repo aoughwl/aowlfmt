@@ -60,5 +60,40 @@ printf 'if true:\n\techo 1\n' > "$WORK/tab.nim"
 got="$("$FMT" --tab-width:2 "$WORK/tab.nim")"
 [ "$got" = "$(printf 'if true:\n  echo 1\n')" ] || { echo "FAIL: tab-width conversion, got $(printf '%q' "$got")"; fail=1; }
 
+# --- RANGE MODE: format only the selected lines -----------------------------
+# line 1 has trailing ws (in range), line 3 has trailing ws (out of range).
+# Only line 1 is stripped; line 3's trailing ws is left byte-identical; blank
+# runs / leading blanks / final newline are NOT touched in range mode.
+printf 'let a = 1   \nlet b = 2\nlet c = 3   \n' > "$WORK/rg.nim"
+got="$("$FMT" --range:1,1 "$WORK/rg.nim")"
+want="$(printf 'let a = 1\nlet b = 2\nlet c = 3   \n')"
+[ "$got" = "$want" ] || { echo "FAIL: range 1,1 got $(printf '%q' "$got")"; fail=1; }
+
+# range idempotence: formatting the range twice == once
+"$FMT" --range:1,1 "$WORK/rg.nim" > "$WORK/rg1.nim"
+"$FMT" --range:1,1 "$WORK/rg1.nim" > "$WORK/rg2.nim"
+diff -q "$WORK/rg1.nim" "$WORK/rg2.nim" >/dev/null || { echo "FAIL: range not idempotent"; fail=1; }
+
+# range mode does NOT collapse blank runs or drop leading/trailing blanks:
+# a 3-blank run untouched, leading blank kept, only the selected line stripped.
+printf '\nlet a = 1   \n\n\n\nlet b = 2\n' > "$WORK/rgb.nim"
+got="$("$FMT" --range:2,2 "$WORK/rgb.nim")"
+want="$(printf '\nlet a = 1\n\n\n\nlet b = 2\n')"
+[ "$got" = "$want" ] || { echo "FAIL: range must not touch blanks, got $(printf '%q' "$got")"; fail=1; }
+
+# range --write rewrites in place, only the selected line
+cp "$WORK/rg.nim" "$WORK/rgw.nim"
+"$FMT" --range:1,1 --write "$WORK/rgw.nim" >/dev/null 2>&1
+diff -q "$WORK/rgw.nim" "$WORK/rg1.nim" >/dev/null || { echo "FAIL: range --write mismatch"; fail=1; }
+
+# range that would change structure (trailing ws inside a triple-quoted string)
+# must be REFUSED by the gate -> the file is left byte-identical.
+printf 'let s = """\nkeep me   \n"""\necho s\n' > "$WORK/rgs.nim"
+cp "$WORK/rgs.nim" "$WORK/rgs.orig"
+"$FMT" --range:2,2 --write "$WORK/rgs.nim" 2>"$WORK/rgerr" >/dev/null
+diff -q "$WORK/rgs.nim" "$WORK/rgs.orig" >/dev/null || {
+  echo "FAIL: range gate let a structure-changing format through!"; fail=1; }
+grep -q 'structure changed' "$WORK/rgerr" || { echo "FAIL: range gate did not report structure change"; fail=1; }
+
 if [ "$fail" -eq 0 ]; then echo "fmt: all checks passed"; else echo "fmt: FAILURES above"; fi
 exit "$fail"

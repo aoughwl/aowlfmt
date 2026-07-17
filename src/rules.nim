@@ -111,3 +111,40 @@ proc applyRules*(src: string; opts: FormatOpts): string =
   else:
     if endsWithNewline(src) and res.len > 0: res.add "\n"
   return res
+
+# --- range mode -------------------------------------------------------------
+# Format ONLY the lines in a 1-based inclusive [lo, hi] window, leaving every
+# other byte identical. The whole-file concerns (blank-run collapse, leading
+# blank drop, final-newline enforcement, CRLF normalisation) are deliberately
+# NOT applied here: a range format is an editor-local edit and must not perturb
+# lines the caller didn't select. Only the per-line transforms — leading tab
+# expansion and trailing-whitespace strip — run, and only inside the window.
+
+proc applyRangeRules*(src: string; opts: FormatOpts; lo, hi: int): string =
+  var res = ""
+  var i = 0
+  var lineNo = 1
+  while i < src.len:
+    # Scan to the end of this line (index of '\n', or end of source).
+    var j = i
+    while j < src.len and src[j] != '\n': inc j
+    let hasNL = j < src.len
+    # Peel a trailing '\r' into the terminator so CRLF endings survive exactly
+    # and trailing-ws strip acts on the real content, not on the '\r'.
+    var contentEnd = j
+    let isCRLF = hasNL and contentEnd > i and src[contentEnd - 1] == '\r'
+    if isCRLF: dec contentEnd
+    var content = substr(src, i, contentEnd - 1)
+    if lineNo >= lo and lineNo <= hi:
+      if opts.tabWidth > 0:
+        content = leadingTabsToSpaces(content, opts.tabWidth)
+      if opts.trimTrailing:
+        content = rstripLine(content)
+    res.add content
+    if hasNL:
+      if isCRLF: res.add '\r'
+      res.add '\n'
+    inc lineNo
+    i = j + 1
+    if not hasNL: break
+  return res
