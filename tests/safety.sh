@@ -89,21 +89,25 @@ def aif_of(text):
     # Use ONE fixed path for every parse (as aowlfmt's gate does) so the AIF's
     # source-path token is identical across calls and cancels in comparison.
     # A per-call random tempdir would make the path token differ -> false CORRUPT.
+    # latin-1 everywhere: a bijection byte<->codepoint that round-trips all 256
+    # byte values exactly and never raises — the AIF legitimately contains raw
+    # non-UTF-8 bytes (e.g. 0x80 from some string/char literals), and a strict
+    # utf-8 read here would spuriously fail and look like corruption.
     src=os.path.join(_GATE_DIR,"s.nim"); outp=os.path.join(_GATE_DIR,"s.p.aif")
-    open(src,"w").write(text)
+    open(src,"w",encoding="latin-1").write(text)
     try: os.unlink(outp)
     except OSError: pass
     subprocess.run([PARSER,"p",src,outp],capture_output=True,timeout=60)
-    try: return norm_aif(open(outp).read())
+    try: return norm_aif(open(outp,encoding="latin-1").read())
     except Exception: return None
 
 def fmt(path):
     r=subprocess.run([FMT,path],capture_output=True,timeout=60)
-    return r.stdout.decode(errors="replace")
+    return r.stdout.decode("latin-1")
 
 changed=0; corrupted=0; nonidem=0; unparseable=0; checked=0
 for n,f in enumerate(files):
-    try: orig=open(f,encoding="utf-8",errors="replace").read()
+    try: orig=open(f,encoding="latin-1").read()
     except Exception: continue
     out=fmt(f)
     if out==orig:
@@ -124,7 +128,7 @@ for n,f in enumerate(files):
         continue
     changed+=1; checked+=1
     # idempotence: re-format the output
-    with tempfile.NamedTemporaryFile("w",suffix=".nim",delete=False) as tf:
+    with tempfile.NamedTemporaryFile("w",suffix=".nim",delete=False,encoding="latin-1") as tf:
         tf.write(out); tmp=tf.name
     out2=fmt(tmp); os.unlink(tmp)
     if out2!=out:

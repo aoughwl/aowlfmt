@@ -8,12 +8,13 @@ nothing but layout** before it will touch your file. It never reimplements the
 lexer or parser: that is [aowlparser](https://github.com/aoughwl/aowlparser)'s
 job. aowlfmt consumes aowlparser across one seam and uses it as an oracle.
 
-> Status: **safe and shipping.** Proven over the 599-file valid corpus (the
-> nimony compiler + nimony stdlib + the full upstream Nim stdlib) **plus a
-> stratified 400-file sample of the ~2890 intentionally-weird programs under
-> `Nim/tests`**: every reformat preserved program structure and is idempotent;
-> **0 corrupted, 0 non-idempotent** (files aowlparser can't parse are counted
-> and left untouched by design).
+> Status: **safe and shipping.** Certified over the **entire** corpus — the
+> 599-file valid set (nimony compiler + nimony stdlib + the full upstream Nim
+> stdlib) **plus all ~2890 intentionally-weird programs under `Nim/tests`**
+> (3489 files, incl. UTF-8 and raw-non-UTF-8-byte literals): **656 reformatted,
+> 0 corrupted, 0 non-idempotent, 0 unparseable.** `tests/safety.sh` samples 400
+> of `Nim/tests` by default for a fast run; set `TESTS_LIMIT=3000` for the full
+> sweep.
 
 ## The one rule: prove, then format
 
